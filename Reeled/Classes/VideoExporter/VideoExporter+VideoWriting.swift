@@ -1,7 +1,7 @@
 import AVFoundation
 import CoreVideo
 
-extension VideoExporter {
+nonisolated extension VideoExporter {
 
     // swiftlint:disable:next function_parameter_count function_body_length
     static func writeVideoFile(

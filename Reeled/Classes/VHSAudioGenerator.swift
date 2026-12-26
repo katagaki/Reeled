@@ -1,13 +1,10 @@
 import AVFoundation
 import Accelerate
 
-/// Generates synthetic VHS tape hum and noise as a PCM audio file.
-struct VHSAudioGenerator {
+nonisolated struct VHSAudioGenerator {
 
     static let sampleRate: Double = 44100
 
-    /// Generates a VHS tape hum + noise audio file of the given duration.
-    /// Returns the URL of the generated `.m4a` file.
     static func generate(duration: Double) throws -> URL {
         let sampleCount = Int(duration * sampleRate)
         guard sampleCount > 0 else {

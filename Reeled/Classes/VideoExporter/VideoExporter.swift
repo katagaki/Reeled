@@ -1,8 +1,7 @@
 import AVFoundation
-import CoreImage
 import UIKit
 
-struct VideoExporter: Sendable {
+nonisolated struct VideoExporter: Sendable {
 
     static let frameRate: Double = 29.97
     static let duration: Double = 6.0
@@ -58,7 +57,7 @@ struct VideoExporter: Sendable {
             progress(0.8 + Double(frame + 1) / Double(totalFrames) * 0.2)
         }
 
-        let finalURL = try await muxVHSAudio(into: videoURL, duration: duration)
+        let finalURL = try await muxVideoAudio(videoURL: videoURL)
         #if DEBUG
         debugPrint("[export] Export complete: \(finalURL.lastPathComponent)")
         #endif
@@ -83,7 +82,6 @@ struct VideoExporter: Sendable {
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("mov")
 
-        // Set up image generator for one-at-a-time extraction
         nonisolated(unsafe) let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: info.vhsWidth, height: info.vhsHeight)
@@ -119,7 +117,6 @@ struct VideoExporter: Sendable {
             let requestTime = CMTimeMultiply(info.frameDuration, multiplier: Int32(frame))
             let presentationTime = requestTime
 
-            // Extract
             let cgImage: CGImage
             do {
                 let (image, _) = try await generator.image(at: requestTime)
@@ -131,7 +128,6 @@ struct VideoExporter: Sendable {
                 continue
             }
 
-            // Filter
             let filtered: CGImage? = autoreleasepool {
                 let uiImage = UIImage(cgImage: cgImage)
                 return VHSFilter.apply(to: uiImage, settings: settings)?.cgImage
@@ -195,7 +191,6 @@ struct VideoExporter: Sendable {
             throw ExportError.writerFailed(writer.error)
         }
 
-        // Mux audio
         let finalURL = try await muxVideoAudio(
             videoURL: outputURL, originalAsset: asset
         )
