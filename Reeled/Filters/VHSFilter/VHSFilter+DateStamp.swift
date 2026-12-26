@@ -20,10 +20,7 @@ extension VHSFilter {
         let dateString = parts.joined(separator: "  ")
 
         let renderer = pixelRenderer(size: size)
-        let image = renderer.image { ctx in
-            UIColor.clear.setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
-
+        let image = renderer.image { _ in
             let fontSize: CGFloat = max(size.width * 0.035, 14)
             let font = UIFont(
                 name: "VCR-JP",

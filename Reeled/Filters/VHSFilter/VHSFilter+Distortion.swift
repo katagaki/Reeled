@@ -1,5 +1,4 @@
 import CoreImage
-import UIKit
 
 extension VHSFilter {
 
@@ -9,7 +8,7 @@ extension VHSFilter {
         scale: CGFloat,
         seed: UInt64,
         maxShift: Double
-    ) -> CIImage? {
+    ) -> CIImage {
         var rng = SeededRNG(seed: seed &+ 12345)
 
         var result = base

@@ -1,6 +1,4 @@
 import CoreImage
-import CoreImage.CIFilterBuiltins
-import SwiftUI
 import UIKit
 
 struct VHSFilter: Sendable {
@@ -34,7 +32,6 @@ struct VHSFilter: Sendable {
         return UIImage(cgImage: outputCGImage, scale: 1.0, orientation: .up)
     }
 
-    // swiftlint:disable:next function_body_length
     nonisolated static func applyTextureEffects(
         to image: CIImage, extent: CGRect, scale: CGFloat,
         seed: UInt64, settings: VHSFilterSettings.Snapshot
@@ -68,12 +65,10 @@ struct VHSFilter: Sendable {
         }
 
         if settings.displacement > 0 {
-            if let displaced = generateHorizontalDisplacement(
+            result = generateHorizontalDisplacement(
                 base: result, extent: extent, scale: scale,
                 seed: seed, maxShift: settings.displacement
-            ) {
-                result = displaced
-            }
+            )
         }
 
         if settings.microDistortion > 0 {

@@ -53,40 +53,6 @@ struct Theme {
                 : Color.black.opacity(0.4)
     }
 
-    // MARK: - Shell colors (named from dark mode)
-
-    var shellDark: Color {
-        isLight ? Color(red: 0.82, green: 0.79, blue: 0.72)
-                : Color(red: 0.12, green: 0.12, blue: 0.14)
-    }
-    var shellMid: Color {
-        isLight ? Color(red: 0.85, green: 0.82, blue: 0.75)
-                : Color(red: 0.22, green: 0.22, blue: 0.25)
-    }
-    var shellLight: Color {
-        isLight ? Color(red: 0.88, green: 0.85, blue: 0.78)
-                : Color(red: 0.32, green: 0.32, blue: 0.36)
-    }
-    var shellHighlight: Color {
-        isLight ? Color(red: 0.72, green: 0.69, blue: 0.62)
-                : Color(red: 0.45, green: 0.45, blue: 0.50)
-    }
-    var plasticBlue: Color {
-        isLight ? Color(red: 0.70, green: 0.75, blue: 0.85)
-                : Color(red: 0.15, green: 0.20, blue: 0.35)
-    }
-    var labelCream: Color {
-        isLight ? Color(red: 0.35, green: 0.32, blue: 0.28)
-                : Color(red: 0.92, green: 0.88, blue: 0.78)
-    }
-
-    // MARK: - Processing view
-
-    var processingTint: Color {
-        isLight ? Color(red: 0.25, green: 0.55, blue: 0.35)
-                : Color(red: 0.4, green: 0.7, blue: 0.5)
-    }
-
     // MARK: - Settings group
 
     var settingsGroupTitle: Color {
