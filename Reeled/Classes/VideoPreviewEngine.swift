@@ -4,7 +4,7 @@ import QuartzCore
 import UIKit
 
 @Observable
-final class VideoPreviewEngine: @unchecked Sendable {
+final class VideoPreviewEngine {
 
     private(set) var currentFrame: UIImage?
     private(set) var isPlaying: Bool = false
@@ -16,52 +16,37 @@ final class VideoPreviewEngine: @unchecked Sendable {
     private var startTime: CFTimeInterval = 0
     private var pausedElapsed: CFTimeInterval = 0
     private var isRendering = false
-    private let renderQueue = DispatchQueue(label: "com.reeled.preview", qos: .userInteractive)
+    private var needsRender = false
 
     init(settings: VHSFilterSettings.Snapshot) {
         self.settings = settings
     }
 
-    func load(asset: AVAsset) async {
+    func load(asset: AVAsset) async throws {
         stop()
-        do {
-            let ext = try await VideoFrameExtractor(asset: asset)
-            self.extractor = ext
-            // Show first filtered frame immediately
-            if let first = await ext.frame(at: 0) {
-                let snap = settings
-                let filtered = await Task.detached {
-                    VHSFilter.apply(to: first, settings: snap)
-                }.value
-                await MainActor.run {
-                    self.currentFrame = filtered
-                }
-            }
-            await MainActor.run {
-                play()
-            }
-        } catch {
-            // Could not load video frames
+        let ext = try await VideoFrameExtractor(asset: asset)
+        extractor = ext
+        // Show first filtered frame immediately
+        if let first = await ext.frame(at: 0) {
+            let snap = settings
+            currentFrame = await Task.detached {
+                VHSFilter.apply(to: first, settings: snap)
+            }.value
         }
+        play()
     }
 
     /// Still-image mode: re-filters every tick so the tape looks like it's playing.
     func load(image: UIImage) async {
-        await MainActor.run {
-            stop()
-        }
+        stop()
         stillImage = image
         let snap = settings
-        let filtered = await Task.detached {
+        currentFrame = await Task.detached {
             VHSFilter.apply(to: image, settings: snap)
         }.value
-        await MainActor.run {
-            self.currentFrame = filtered
-            self.play()
-        }
+        play()
     }
 
-    @MainActor
     func play() {
         guard extractor != nil || stillImage != nil, !isPlaying else { return }
         isPlaying = true
@@ -72,7 +57,6 @@ final class VideoPreviewEngine: @unchecked Sendable {
         startTime = CACurrentMediaTime() - pausedElapsed
     }
 
-    @MainActor
     func pause() {
         guard isPlaying else { return }
         pausedElapsed = CACurrentMediaTime() - startTime
@@ -85,36 +69,21 @@ final class VideoPreviewEngine: @unchecked Sendable {
         settings = newSettings
     }
 
-    @MainActor
-    func restart() {
-        pausedElapsed = 0
-        if isPlaying {
-            startTime = CACurrentMediaTime()
+    func renderPausedFrame() {
+        guard !isPlaying else { return }
+        guard !isRendering else {
+            needsRender = true
+            return
         }
-        // Show the first frame immediately
-        let snap = settings
-        if let extractor {
-            Task.detached { [weak self] in
-                guard let self else { return }
-                if let first = await extractor.frame(at: 0) {
-                    let filtered = VHSFilter.apply(to: first, settings: snap)
-                    await MainActor.run {
-                        self.currentFrame = filtered
-                    }
-                }
-            }
-        } else if let stillImage {
-            Task.detached { [weak self] in
-                guard let self else { return }
-                let filtered = VHSFilter.apply(to: stillImage, settings: snap)
-                await MainActor.run {
-                    self.currentFrame = filtered
-                }
-            }
-        }
+        renderFrame(at: pausedElapsed)
     }
 
-    @MainActor
+    func restart() {
+        pausedElapsed = 0
+        startTime = CACurrentMediaTime()
+        renderPausedFrame()
+    }
+
     func stop() {
         displayLink?.invalidate()
         displayLink = nil
@@ -124,28 +93,28 @@ final class VideoPreviewEngine: @unchecked Sendable {
         currentFrame = nil
         pausedElapsed = 0
         isRendering = false
+        needsRender = false
     }
 
     fileprivate func onDisplayLinkTick() {
         guard !isRendering else { return }
+        renderFrame(at: CACurrentMediaTime() - startTime)
+    }
 
-        if extractor == nil, let stillImage {
+    private func renderFrame(at elapsed: CFTimeInterval) {
+        let snap = settings
+
+        if let stillImage {
             isRendering = true
-            let snap = settings
             Task.detached { [weak self] in
-                guard let self else { return }
                 let filtered = VHSFilter.apply(to: stillImage, settings: snap)
-                await MainActor.run {
-                    self.currentFrame = filtered
-                    self.isRendering = false
-                }
+                await self?.finishRendering(filtered)
             }
             return
         }
 
         guard let extractor else { return }
 
-        let elapsed = CACurrentMediaTime() - startTime
         let videoDuration = CMTimeGetSeconds(extractor.duration)
         guard videoDuration > 0 else { return }
 
@@ -153,19 +122,21 @@ final class VideoPreviewEngine: @unchecked Sendable {
         let frameIndex = Int(loopedTime * 29.97) % extractor.totalFrameCount
 
         isRendering = true
-        let snap = settings
-
         Task.detached { [weak self] in
-            guard let self else { return }
-            guard let sourceFrame = await extractor.frame(at: frameIndex) else {
-                await MainActor.run { self.isRendering = false }
-                return
-            }
-            let filtered = VHSFilter.apply(to: sourceFrame, settings: snap)
-            await MainActor.run {
-                self.currentFrame = filtered
-                self.isRendering = false
-            }
+            let sourceFrame = await extractor.frame(at: frameIndex)
+            let filtered = sourceFrame.flatMap { VHSFilter.apply(to: $0, settings: snap) }
+            await self?.finishRendering(filtered)
+        }
+    }
+
+    private func finishRendering(_ frame: UIImage?) {
+        if let frame {
+            currentFrame = frame
+        }
+        isRendering = false
+        if needsRender {
+            needsRender = false
+            renderPausedFrame()
         }
     }
 }
