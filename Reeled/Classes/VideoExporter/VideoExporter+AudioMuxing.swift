@@ -5,7 +5,19 @@ nonisolated extension VideoExporter {
 
     private static let windowDuration = 0.1
 
-    static func muxVideoAudio(videoURL: URL, originalAsset: AVAsset? = nil) async throws -> URL {
+    static func addSound(to videoURL: URL, originalAsset: AVAsset? = nil) async -> ExportedVideo {
+        do {
+            let url = try await muxVideoAudio(videoURL: videoURL, originalAsset: originalAsset)
+            return ExportedVideo(url: url, isMissingSound: false)
+        } catch {
+            #if DEBUG
+            debugPrint("[mux] Failed: \(error.localizedDescription)")
+            #endif
+            return ExportedVideo(url: videoURL, isMissingSound: true)
+        }
+    }
+
+    private static func muxVideoAudio(videoURL: URL, originalAsset: AVAsset?) async throws -> URL {
         #if DEBUG
         debugPrint("[exportVideo] Phase 4: Muxing audio...")
         let muxStart = CFAbsoluteTimeGetCurrent()
@@ -15,10 +27,7 @@ nonisolated extension VideoExporter {
         let videoOnlyAsset = AVURLAsset(url: videoURL)
 
         guard let filteredVideoTrack = try await videoOnlyAsset.loadTracks(withMediaType: .video).first else {
-            #if DEBUG
-            debugPrint("[exportVideo] Could not load filtered video track for muxing")
-            #endif
-            return videoURL
+            throw ExportError.soundFailed
         }
         let filteredDuration = try await videoOnlyAsset.load(.duration)
         let compVideoTrack = composition.addMutableTrack(
@@ -183,10 +192,10 @@ nonisolated extension VideoExporter {
 
     // MARK: - Composition Export
 
-    static func exportComposition(
+    private static func exportComposition(
         _ composition: AVMutableComposition,
         replacingOriginal originalURL: URL,
-        audioMix: AVAudioMix? = nil
+        audioMix: AVAudioMix?
     ) async throws -> URL {
         let muxedURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
@@ -198,7 +207,7 @@ nonisolated extension VideoExporter {
         guard let session = AVAssetExportSession(
             asset: composition, presetName: presetName
         ) else {
-            return originalURL
+            throw ExportError.soundFailed
         }
         session.audioMix = audioMix
 
@@ -207,11 +216,8 @@ nonisolated extension VideoExporter {
             try? FileManager.default.removeItem(at: originalURL)
             return muxedURL
         } catch {
-            #if DEBUG
-            debugPrint("[mux] Failed: \(error.localizedDescription)")
-            #endif
             try? FileManager.default.removeItem(at: muxedURL)
-            return originalURL
+            throw error
         }
     }
 }

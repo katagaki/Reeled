@@ -39,6 +39,22 @@
         }
       }
     },
+    "Alert.Error.MissingSound" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video was saved, but its sound could not be added."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビデオは保存されましたが、音声を追加できませんでした。"
+          }
+        }
+      }
+    },
     "Alert.Error.Title" : {
       "localizations" : {
         "en" : {

@@ -127,13 +127,13 @@ extension ContentView {
 
         Task.detached {
             do {
-                let url: URL
+                let exported: VideoExporter.ExportedVideo
                 if let videoURL {
                     #if DEBUG
                     debugPrint("[ContentView] Calling exportFromVideo with URL: \(videoURL.lastPathComponent)")
                     #endif
                     let asset = AVURLAsset(url: videoURL)
-                    url = try await VideoExporter.exportFromVideo(
+                    exported = try await VideoExporter.exportFromVideo(
                         asset: asset,
                         settings: snap
                     ) { value in
@@ -145,7 +145,7 @@ extension ContentView {
                     #if DEBUG
                     debugPrint("[ContentView] Calling export (image mode)")
                     #endif
-                    url = try await VideoExporter.export(
+                    exported = try await VideoExporter.export(
                         image: originalImage,
                         settings: snap
                     ) { value in
@@ -155,6 +155,7 @@ extension ContentView {
                     }
                 }
 
+                let url = exported.url
                 #if DEBUG
                 debugPrint("[ContentView] Export returned URL: \(url.lastPathComponent), saving to photo library...")
                 #endif
@@ -171,7 +172,12 @@ extension ContentView {
                     isExporting = false
                     UIApplication.shared.isIdleTimerDisabled = false
                     videoPreviewEngine?.play()
-                    showDoneIndicator()
+                    if exported.isMissingSound {
+                        saveErrorMessage = String(localized: "Alert.Error.MissingSound")
+                        showingSaveError = true
+                    } else {
+                        showDoneIndicator()
+                    }
                     #if DEBUG
                     debugPrint("[ContentView] Export flow complete, UI reset")
                     #endif
