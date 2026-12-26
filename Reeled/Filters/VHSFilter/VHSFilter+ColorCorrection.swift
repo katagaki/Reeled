@@ -1,5 +1,4 @@
 import CoreImage
-import UIKit
 
 extension VHSFilter {
 

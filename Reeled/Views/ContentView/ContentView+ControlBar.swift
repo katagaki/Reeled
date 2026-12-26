@@ -109,7 +109,7 @@ extension ContentView {
                         tint: .orange
                     )
                 )
-                .disabled(videoPreviewEngine == nil || sourceVideoAsset != nil || isProcessing || isExporting)
+                .disabled(videoPreviewEngine == nil || sourceVideoURL != nil || isProcessing || isExporting)
             }
             .padding(.vertical, 14)
         }

@@ -1,11 +1,15 @@
 import AVFoundation
-import CoreImage
 import UIKit
 
-struct VideoExporter: Sendable {
+nonisolated struct VideoExporter: Sendable {
 
     static let frameRate: Double = 29.97
     static let duration: Double = 6.0
+
+    struct ExportedVideo {
+        let url: URL
+        let isMissingSound: Bool
+    }
 
     // MARK: - Image Export (static image → looping video)
 
@@ -13,7 +17,7 @@ struct VideoExporter: Sendable {
         image: UIImage,
         settings: VHSFilterSettings.Snapshot,
         progress: @Sendable @escaping (Double) -> Void
-    ) async throws -> URL {
+    ) async throws -> ExportedVideo {
         let totalFrames = Int(ceil(frameRate * duration))
         let outputURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
@@ -58,11 +62,11 @@ struct VideoExporter: Sendable {
             progress(0.8 + Double(frame + 1) / Double(totalFrames) * 0.2)
         }
 
-        let finalURL = try await muxVHSAudio(into: videoURL, duration: duration)
+        let exported = await addSound(to: videoURL)
         #if DEBUG
-        debugPrint("[export] Export complete: \(finalURL.lastPathComponent)")
+        debugPrint("[export] Export complete: \(exported.url.lastPathComponent)")
         #endif
-        return finalURL
+        return exported
     }
 
     // MARK: - Video Export (source video → filtered video with audio)
@@ -72,7 +76,7 @@ struct VideoExporter: Sendable {
         asset: AVAsset,
         settings: VHSFilterSettings.Snapshot,
         progress: @Sendable @escaping (Double) -> Void
-    ) async throws -> URL {
+    ) async throws -> ExportedVideo {
         #if DEBUG
         let exportStart = CFAbsoluteTimeGetCurrent()
         debugPrint("[exportVideo] Starting video export")
@@ -83,7 +87,6 @@ struct VideoExporter: Sendable {
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("mov")
 
-        // Set up image generator for one-at-a-time extraction
         nonisolated(unsafe) let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: info.vhsWidth, height: info.vhsHeight)
@@ -119,7 +122,6 @@ struct VideoExporter: Sendable {
             let requestTime = CMTimeMultiply(info.frameDuration, multiplier: Int32(frame))
             let presentationTime = requestTime
 
-            // Extract
             let cgImage: CGImage
             do {
                 let (image, _) = try await generator.image(at: requestTime)
@@ -131,7 +133,6 @@ struct VideoExporter: Sendable {
                 continue
             }
 
-            // Filter
             let filtered: CGImage? = autoreleasepool {
                 let uiImage = UIImage(cgImage: cgImage)
                 return VHSFilter.apply(to: uiImage, settings: settings)?.cgImage
@@ -195,16 +196,13 @@ struct VideoExporter: Sendable {
             throw ExportError.writerFailed(writer.error)
         }
 
-        // Mux audio
-        let finalURL = try await muxVideoAudio(
-            videoURL: outputURL, originalAsset: asset
-        )
+        let exported = await addSound(to: outputURL, originalAsset: asset)
 
         progress(1.0)
         #if DEBUG
         debugPrint("[exportVideo] Export complete in \(String(format: "%.2f", CFAbsoluteTimeGetCurrent() - exportStart))s")
         #endif
-        return finalURL
+        return exported
     }
 
     enum ExportError: LocalizedError {
@@ -212,6 +210,7 @@ struct VideoExporter: Sendable {
         case writerFailed(Error?)
         case poolUnavailable
         case bufferCreationFailed
+        case soundFailed
 
         var errorDescription: String? {
             switch self {
@@ -219,6 +218,7 @@ struct VideoExporter: Sendable {
             case .writerFailed(let err): "Video writer failed: \(err?.localizedDescription ?? "unknown")"
             case .poolUnavailable: "Pixel buffer pool unavailable."
             case .bufferCreationFailed: "Failed to create pixel buffer."
+            case .soundFailed: "Failed to add sound."
             }
         }
     }

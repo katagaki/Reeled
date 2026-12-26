@@ -3,20 +3,14 @@ import SwiftUI
 
 struct LCDPanelView: View {
     let text: String
-    let columns: Int
     let scrolling: Bool
 
+    private let columns = 16
     @State private var offset: Int = 0
 
     private let lcdGreen = Color(red: 0.7, green: 0.85, blue: 0.2)
     private let lcdDim = Color(red: 0.18, green: 0.22, blue: 0.08)
     private let lcdBackground = Color(red: 0.08, green: 0.10, blue: 0.04)
-
-    init(text: String, columns: Int = 16, scrolling: Bool = true) {
-        self.text = text
-        self.columns = columns
-        self.scrolling = scrolling
-    }
 
     private var scrollBuffer: [Character] {
         let padding = Array(repeating: Character(" "), count: columns)

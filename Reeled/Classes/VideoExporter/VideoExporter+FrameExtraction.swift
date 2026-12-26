@@ -1,6 +1,6 @@
 import AVFoundation
 
-extension VideoExporter {
+nonisolated extension VideoExporter {
 
     struct VideoInfo {
         let totalFrames: Int

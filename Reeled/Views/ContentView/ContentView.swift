@@ -1,9 +1,7 @@
 import AVFoundation
-import Photos
 import PhotosUI
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 struct ContentView: View {
 
@@ -14,11 +12,9 @@ struct ContentView: View {
     @State var showingSaveError = false
     @State var saveErrorMessage = ""
     @State var settings = VHSFilterSettings()
-    @State var originalFilename: String?
     @State var isExporting = false
     @State var exportProgress: Double = 0
     @State var showingDone = false
-    @State var sourceVideoAsset: AVAsset?
     @State var sourceVideoURL: URL?
     @State var videoPreviewEngine: VideoPreviewEngine?
     @State var activeDragCount: Int = 0
@@ -90,15 +86,13 @@ struct ContentView: View {
                             if isExporting {
                                 VStack(spacing: 0) {
                                     Spacer()
-                                    ExportingTapeView(progress: exportProgress, filename: originalFilename)
+                                    ExportingTapeView(progress: exportProgress)
                                     Spacer()
                                 }
                                 .frame(height: slidersHeight)
                             } else {
                                 ScrollView {
-                                    if videoPreviewEngine != nil || isProcessing {
-                                        inlineSettingsPanel
-                                    }
+                                    inlineSettingsPanel
                                 }
                                 .frame(height: slidersHeight)
                             }
@@ -120,6 +114,9 @@ struct ContentView: View {
             guard originalImage != nil else { return }
             settings.save()
             videoPreviewEngine?.updateSettings(settings.snapshot())
+            if activeDragCount == 0 {
+                videoPreviewEngine?.renderPausedFrame()
+            }
         }
         .alert(String(localized: "Alert.Error.Title"), isPresented: $showingSaveError) {
             Button("OK") {}

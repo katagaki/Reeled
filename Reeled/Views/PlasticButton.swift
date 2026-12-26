@@ -11,7 +11,6 @@ struct PlasticButton: View {
     private var accentColor: Color {
         switch tint {
         case .blue: Color(red: 0.35, green: 0.50, blue: 0.75)
-        case .green: Color(red: 0.35, green: 0.65, blue: 0.40)
         case .orange: Color(red: 0.80, green: 0.55, blue: 0.20)
         case .red: Color(red: 0.75, green: 0.30, blue: 0.30)
         case .gray: Color(red: 0.55, green: 0.55, blue: 0.60)

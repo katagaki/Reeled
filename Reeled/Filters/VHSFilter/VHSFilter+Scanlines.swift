@@ -36,8 +36,6 @@ extension VHSFilter {
         let scaledUnit = max(1.0, scale * 0.8)
 
         let image = renderer.image { ctx in
-            UIColor.clear.setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
             let cgc = ctx.cgContext
 
             // Dropout streaks: hot head, then ragged segments that sputter out

@@ -1,41 +1,23 @@
 import AVFoundation
 import Accelerate
 
-extension VideoExporter {
+nonisolated extension VideoExporter {
 
-    static func muxVHSAudio(into videoURL: URL, duration: Double) async throws -> URL {
-        let vhsAudioURL = try VHSAudioGenerator.generate(duration: duration)
-        defer { try? FileManager.default.removeItem(at: vhsAudioURL) }
+    private static let windowDuration = 0.1
 
-        let composition = AVMutableComposition()
-        let videoAsset = AVURLAsset(url: videoURL)
-
-        guard let videoTrack = try await videoAsset.loadTracks(withMediaType: .video).first else {
-            return videoURL
+    static func addSound(to videoURL: URL, originalAsset: AVAsset? = nil) async -> ExportedVideo {
+        do {
+            let url = try await muxVideoAudio(videoURL: videoURL, originalAsset: originalAsset)
+            return ExportedVideo(url: url, isMissingSound: false)
+        } catch {
+            #if DEBUG
+            debugPrint("[mux] Failed: \(error.localizedDescription)")
+            #endif
+            return ExportedVideo(url: videoURL, isMissingSound: true)
         }
-        let videoDuration = try await videoAsset.load(.duration)
-        let compVideoTrack = composition.addMutableTrack(
-            withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid
-        )
-        try compVideoTrack?.insertTimeRange(
-            CMTimeRange(start: .zero, duration: videoDuration), of: videoTrack, at: .zero
-        )
-
-        let vhsAudioAsset = AVURLAsset(url: vhsAudioURL)
-        if let vhsAudioTrack = try await vhsAudioAsset.loadTracks(withMediaType: .audio).first {
-            let vhsDuration = min(videoDuration, try await vhsAudioAsset.load(.duration))
-            let compAudioTrack = composition.addMutableTrack(
-                withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid
-            )
-            try compAudioTrack?.insertTimeRange(
-                CMTimeRange(start: .zero, duration: vhsDuration), of: vhsAudioTrack, at: .zero
-            )
-        }
-
-        return try await exportComposition(composition, replacingOriginal: videoURL)
     }
 
-    static func muxVideoAudio(videoURL: URL, originalAsset: AVAsset) async throws -> URL {
+    private static func muxVideoAudio(videoURL: URL, originalAsset: AVAsset?) async throws -> URL {
         #if DEBUG
         debugPrint("[exportVideo] Phase 4: Muxing audio...")
         let muxStart = CFAbsoluteTimeGetCurrent()
@@ -45,10 +27,7 @@ extension VideoExporter {
         let videoOnlyAsset = AVURLAsset(url: videoURL)
 
         guard let filteredVideoTrack = try await videoOnlyAsset.loadTracks(withMediaType: .video).first else {
-            #if DEBUG
-            debugPrint("[exportVideo] Could not load filtered video track for muxing")
-            #endif
-            return videoURL
+            throw ExportError.soundFailed
         }
         let filteredDuration = try await videoOnlyAsset.load(.duration)
         let compVideoTrack = composition.addMutableTrack(
@@ -58,10 +37,8 @@ extension VideoExporter {
             CMTimeRange(start: .zero, duration: filteredDuration), of: filteredVideoTrack, at: .zero
         )
 
-        // Add original audio
-        let audioTracks = try await originalAsset.loadTracks(withMediaType: .audio)
         var hasOriginalAudio = false
-        if let audioTrack = audioTracks.first {
+        if let originalAsset, let audioTrack = try await originalAsset.loadTracks(withMediaType: .audio).first {
             let audioDuration = min(filteredDuration, try await originalAsset.load(.duration))
             let compAudioTrack = composition.addMutableTrack(
                 withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid
@@ -72,7 +49,6 @@ extension VideoExporter {
             hasOriginalAudio = true
         }
 
-        // Add VHS tape hum
         let durationSeconds = CMTimeGetSeconds(filteredDuration)
         let vhsAudioURL = try VHSAudioGenerator.generate(duration: durationSeconds)
         let vhsAudioAsset = AVURLAsset(url: vhsAudioURL)
@@ -90,7 +66,7 @@ extension VideoExporter {
 
         // Build audio mix with ducking for VHS hum when original audio is present
         var audioMix: AVAudioMix?
-        if hasOriginalAudio, let vhsTrack = compVHSTrack {
+        if hasOriginalAudio, let originalAsset, let vhsTrack = compVHSTrack {
             let levels = try await analyzeAudioLevels(asset: originalAsset, duration: durationSeconds)
             audioMix = buildDuckingMix(for: vhsTrack, levels: levels, duration: durationSeconds)
         }
@@ -106,19 +82,19 @@ extension VideoExporter {
 
     // MARK: - Audio Level Analysis
 
-    /// Analyzes the original audio and returns RMS levels per time window.
     private static func analyzeAudioLevels(
         asset: AVAsset,
-        duration: Double,
-        windowDuration: Double = 0.1
+        duration: Double
     ) async throws -> [Float] {
         guard let audioTrack = try await asset.loadTracks(withMediaType: .audio).first else {
             return []
         }
 
         let reader = try AVAssetReader(asset: asset)
+        let sampleRate = 44100.0
         let outputSettings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: sampleRate,
             AVLinearPCMBitDepthKey: 32,
             AVLinearPCMIsFloatKey: true,
             AVLinearPCMIsBigEndianKey: false,
@@ -128,7 +104,6 @@ extension VideoExporter {
         reader.add(output)
         reader.startReading()
 
-        let sampleRate = 44100.0
         let samplesPerWindow = Int(sampleRate * windowDuration)
         let windowCount = Int(ceil(duration / windowDuration))
 
@@ -153,7 +128,6 @@ extension VideoExporter {
                 if channelCount == 1 {
                     allSamples.append(contentsOf: UnsafeBufferPointer(start: floats, count: floatCount))
                 } else {
-                    // Mix down to mono by averaging channels
                     let frameCount = floatCount / channelCount
                     for frame in 0..<frameCount {
                         var sum: Float = 0
@@ -166,7 +140,6 @@ extension VideoExporter {
             }
         }
 
-        // Compute RMS per window
         for window in 0..<windowCount {
             let start = window * samplesPerWindow
             let end = min(start + samplesPerWindow, allSamples.count)
@@ -191,8 +164,7 @@ extension VideoExporter {
     private static func buildDuckingMix(
         for vhsTrack: AVMutableCompositionTrack,
         levels: [Float],
-        duration: Double,
-        windowDuration: Double = 0.1
+        duration: Double
     ) -> AVAudioMix {
         let maxVolume: Float = 0.5
         let minVolume: Float = 0.04
@@ -202,13 +174,11 @@ extension VideoExporter {
         if levels.isEmpty {
             params.setVolume(maxVolume, at: .zero)
         } else {
-            // Find peak RMS level for normalization
             let peakRMS = levels.max() ?? 1.0
             let normalizer: Float = peakRMS > 0.001 ? 1.0 / peakRMS : 1.0
 
             for (index, rms) in levels.enumerated() {
                 let time = CMTime(seconds: Double(index) * windowDuration, preferredTimescale: 600)
-                // Normalize the RMS to 0...1 range, then compute ducking factor
                 let normalizedLevel = min(rms * normalizer, 1.0)
                 let volume = maxVolume - (maxVolume - minVolume) * normalizedLevel
                 params.setVolume(volume, at: time)
@@ -222,10 +192,10 @@ extension VideoExporter {
 
     // MARK: - Composition Export
 
-    static func exportComposition(
+    private static func exportComposition(
         _ composition: AVMutableComposition,
         replacingOriginal originalURL: URL,
-        audioMix: AVAudioMix? = nil
+        audioMix: AVAudioMix?
     ) async throws -> URL {
         let muxedURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
@@ -237,7 +207,7 @@ extension VideoExporter {
         guard let session = AVAssetExportSession(
             asset: composition, presetName: presetName
         ) else {
-            return originalURL
+            throw ExportError.soundFailed
         }
         session.audioMix = audioMix
 
@@ -246,11 +216,8 @@ extension VideoExporter {
             try? FileManager.default.removeItem(at: originalURL)
             return muxedURL
         } catch {
-            #if DEBUG
-            debugPrint("[mux] Failed: \(error.localizedDescription)")
-            #endif
             try? FileManager.default.removeItem(at: muxedURL)
-            return originalURL
+            throw error
         }
     }
 }

@@ -142,7 +142,6 @@ struct VintageSlider: View {
     let label: String
     @Binding var value: Double
     let range: ClosedRange<Double>
-    var format: String = "%.2f"
     var onDragChanged: ((Bool) -> Void)?
 
     @State private var isDragging = false

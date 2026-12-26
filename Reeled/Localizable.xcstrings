@@ -7,6 +7,54 @@
     "▲" : {
       "shouldTranslate" : false
     },
+    "Alert.Error.LoadPhoto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to load photo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写真を読み込めませんでした。"
+          }
+        }
+      }
+    },
+    "Alert.Error.LoadVideo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to load video."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビデオを読み込めませんでした。"
+          }
+        }
+      }
+    },
+    "Alert.Error.MissingSound" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video was saved, but its sound could not be added."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビデオは保存されましたが、音声を追加できませんでした。"
+          }
+        }
+      }
+    },
     "Alert.Error.Title" : {
       "localizations" : {
         "en" : {
@@ -113,9 +161,6 @@
       "shouldTranslate" : false
     },
     "OK" : {
-      "shouldTranslate" : false
-    },
-    "REC" : {
       "shouldTranslate" : false
     },
     "VHS" : {

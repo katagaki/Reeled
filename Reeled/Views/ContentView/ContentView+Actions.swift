@@ -6,97 +6,51 @@ import UIKit
 
 extension ContentView {
 
-    // swiftlint:disable:next function_body_length
     func loadAndProcess(item: PhotosPickerItem) {
         isProcessing = true
 
-        // Stop any existing video preview
         videoPreviewEngine?.stop()
         videoPreviewEngine = nil
-        sourceVideoAsset = nil
         sourceVideoURL = nil
 
         let snap = settings.snapshot()
         printSettings(snap)
 
-        // Check if the selected item is a video
         let isVideo = item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) })
 
         if isVideo {
             Task {
                 do {
-                    let videoURL = try await loadVideoFile(from: item)
-                    let asset = AVURLAsset(url: videoURL)
-
-                    // Extract filename
-                    var filename: String?
-                    if let assetID = item.itemIdentifier {
-                        let results = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil)
-                        if let phAsset = results.firstObject {
-                            let resources = PHAssetResource.assetResources(for: phAsset)
-                            filename = resources.first?.originalFilename
-                        }
+                    guard let video = try await item.loadTransferable(type: PickedVideo.self) else {
+                        throw LoadError.video
                     }
+                    let asset = AVURLAsset(url: video.url)
 
-                    // Extract first frame as originalImage
                     let generator = AVAssetImageGenerator(asset: asset)
                     generator.appliesPreferredTrackTransform = true
                     generator.maximumSize = CGSize(width: 640, height: 640)
-                    if let (cgImage, _) = try? await generator.image(at: .zero) {
-                        let firstFrame = UIImage(cgImage: cgImage)
-                        await MainActor.run {
-                            originalFilename = filename
-                            originalImage = firstFrame
-                            sourceVideoAsset = asset
-                            sourceVideoURL = videoURL
-                        }
+                    let (cgImage, _) = try await generator.image(at: .zero)
+                    originalImage = UIImage(cgImage: cgImage)
+                    sourceVideoURL = video.url
 
-                        // Create and start preview engine
-                        let engine = VideoPreviewEngine(settings: snap)
-                        await MainActor.run {
-                            videoPreviewEngine = engine
-                            isProcessing = false
-                        }
-                        await engine.load(asset: asset)
-                    } else {
-                        await MainActor.run {
-                            isProcessing = false
-                        }
-                    }
+                    let engine = VideoPreviewEngine(settings: snap)
+                    videoPreviewEngine = engine
+                    isProcessing = false
+                    try await engine.load(asset: asset)
                 } catch {
-                    await MainActor.run {
-                        isProcessing = false
-                        saveErrorMessage = error.localizedDescription
-                        showingSaveError = true
-                    }
+                    failLoading(error)
                 }
             }
         } else {
             Task.detached {
                 guard let data = try? await item.loadTransferable(type: Data.self),
                       let uiImage = UIImage(data: data) else {
-                    await MainActor.run {
-                        isProcessing = false
-                    }
+                    await failLoading(LoadError.photo)
                     return
                 }
 
-                // Extract original filename from PHAsset, or fall back to content type
-                var filename: String?
-                if let assetID = item.itemIdentifier {
-                    let results = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil)
-                    if let asset = results.firstObject {
-                        let resources = PHAssetResource.assetResources(for: asset)
-                        filename = resources.first?.originalFilename
-                    }
-                }
-
-                await MainActor.run {
-                    originalFilename = filename
-                    originalImage = uiImage
-                }
-
                 let engine = await MainActor.run { () -> VideoPreviewEngine in
+                    originalImage = uiImage
                     let engine = VideoPreviewEngine(settings: snap)
                     videoPreviewEngine = engine
                     isProcessing = false
@@ -107,41 +61,24 @@ extension ContentView {
         }
     }
 
-    func loadVideoFile(from item: PhotosPickerItem) async throws -> URL {
-        let tempDir = FileManager.default.temporaryDirectory
-        let tempURL = tempDir.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
-
-        // Try to export video via PHAssetResource for reliability
-        if let assetID = item.itemIdentifier {
-            let results = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil)
-            if let phAsset = results.firstObject, phAsset.mediaType == .video {
-                let resources = PHAssetResource.assetResources(for: phAsset)
-                if let videoResource = resources.first(where: { $0.type == .video })
-                    ?? resources.first(where: { $0.type == .fullSizeVideo }) {
-                    let options = PHAssetResourceRequestOptions()
-                    options.isNetworkAccessAllowed = true
-                    try await PHAssetResourceManager.default().writeData(
-                        for: videoResource, toFile: tempURL, options: options
-                    )
-                    return tempURL
-                }
-            }
-        }
-
-        // Fallback: load as data
-        guard let data = try await item.loadTransferable(type: Data.self) else {
-            throw VideoLoadError.failedToLoadVideo
-        }
-        try data.write(to: tempURL)
-        return tempURL
+    func failLoading(_ error: Error) {
+        isProcessing = false
+        originalImage = nil
+        sourceVideoURL = nil
+        videoPreviewEngine = nil
+        selectedItem = nil
+        saveErrorMessage = error.localizedDescription
+        showingSaveError = true
     }
 
-    enum VideoLoadError: LocalizedError {
-        case failedToLoadVideo
+    enum LoadError: LocalizedError {
+        case photo
+        case video
 
         var errorDescription: String? {
             switch self {
-            case .failedToLoadVideo: "Failed to load video."
+            case .photo: String(localized: "Alert.Error.LoadPhoto")
+            case .video: String(localized: "Alert.Error.LoadVideo")
             }
         }
     }
@@ -186,18 +123,17 @@ extension ContentView {
         debugPrint("[ContentView] exportVideo started, hasVideoURL=\(videoURL != nil)")
         #endif
 
-        // Pause video preview during export
         videoPreviewEngine?.pause()
 
         Task.detached {
             do {
-                let url: URL
+                let exported: VideoExporter.ExportedVideo
                 if let videoURL {
                     #if DEBUG
                     debugPrint("[ContentView] Calling exportFromVideo with URL: \(videoURL.lastPathComponent)")
                     #endif
                     let asset = AVURLAsset(url: videoURL)
-                    url = try await VideoExporter.exportFromVideo(
+                    exported = try await VideoExporter.exportFromVideo(
                         asset: asset,
                         settings: snap
                     ) { value in
@@ -209,7 +145,7 @@ extension ContentView {
                     #if DEBUG
                     debugPrint("[ContentView] Calling export (image mode)")
                     #endif
-                    url = try await VideoExporter.export(
+                    exported = try await VideoExporter.export(
                         image: originalImage,
                         settings: snap
                     ) { value in
@@ -219,6 +155,7 @@ extension ContentView {
                     }
                 }
 
+                let url = exported.url
                 #if DEBUG
                 debugPrint("[ContentView] Export returned URL: \(url.lastPathComponent), saving to photo library...")
                 #endif
@@ -235,7 +172,12 @@ extension ContentView {
                     isExporting = false
                     UIApplication.shared.isIdleTimerDisabled = false
                     videoPreviewEngine?.play()
-                    showDoneIndicator()
+                    if exported.isMissingSound {
+                        saveErrorMessage = String(localized: "Alert.Error.MissingSound")
+                        showingSaveError = true
+                    } else {
+                        showDoneIndicator()
+                    }
                     #if DEBUG
                     debugPrint("[ContentView] Export flow complete, UI reset")
                     #endif
