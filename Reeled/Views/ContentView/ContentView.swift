@@ -120,6 +120,9 @@ struct ContentView: View {
             guard originalImage != nil else { return }
             settings.save()
             videoPreviewEngine?.updateSettings(settings.snapshot())
+            if activeDragCount == 0 {
+                videoPreviewEngine?.renderPausedFrame()
+            }
         }
         .alert(String(localized: "Alert.Error.Title"), isPresented: $showingSaveError) {
             Button("OK") {}
